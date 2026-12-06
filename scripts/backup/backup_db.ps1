@@ -31,15 +31,34 @@ New-Item -ItemType Directory -Force -Path $dailyDir, $monthlyDir | Out-Null
 $dockerCli = "C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 $supabaseCli = "C:\Users\Daniel\bin\supabase.exe"
 
+# Red de seguridad: la tarea tiene varios disparadores (03:00, al iniciar sesión, mediodía...).
+# Si ya hay un backup válido de hoy (> 1 MB) sale sin tocar Docker. -Force lo ignora.
+$todayKey = Get-Date -Format "yyyy-MM-dd"
+$existing = Get-ChildItem -Path $dailyDir -Filter "sao2026_${todayKey}_??????.sql" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Length -gt 1MB }
+if ($existing -and ($args -notcontains "-Force")) {
+    Write-Host "Ya existe backup de hoy ($($existing[0].Name)). Nada que hacer."
+    exit 0
+}
+
+# Devuelve $true si tuvo que abrir Docker Desktop (para cerrarlo al terminar).
 function Wait-ForDocker {
     $dockerExe = "C:\Program Files\Docker\Docker\Docker Desktop.exe"
-    $maxWaitSeconds = 120
+    $maxWaitSeconds = 300
     $elapsed = 0
+    $started = $false
     while ($true) {
-        & $dockerCli info > $null 2>&1
-        if ($LASTEXITCODE -eq 0) { return }
+        # Con $ErrorActionPreference="Stop", el stderr de "docker info" (motor apagado) se vuelve
+        # una excepción en PS 5.1 y mataba el script antes de abrir Docker. Se tolera acá.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try { & $dockerCli info *> $null } catch { }
+        $dockerOk = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $prevEap
+        if ($dockerOk) { return $started }
         if ($elapsed -eq 0 -and (Test-Path $dockerExe)) {
             Start-Process -FilePath $dockerExe | Out-Null
+            $started = $true
         }
         if ($elapsed -ge $maxWaitSeconds) {
             throw "Docker Desktop no respondió después de $maxWaitSeconds segundos."
@@ -49,8 +68,23 @@ function Wait-ForDocker {
     }
 }
 
+# Cierra Docker Desktop y apaga WSL para liberar CPU/RAM. Solo se usa si el script lo abrió.
+function Stop-DockerDesktop {
+    Write-Host "Cerrando Docker Desktop (lo abrió este script)..."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { & $dockerCli desktop stop *> $null } catch { }
+    $ErrorActionPreference = $prevEap
+    Start-Sleep -Seconds 5
+    Get-Process -Name "Docker Desktop", "com.docker.backend", "com.docker.build" -ErrorAction SilentlyContinue |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    try { wsl --shutdown *> $null } catch { }
+}
+
 Write-Host "Verificando que Docker esté disponible..."
-Wait-ForDocker
+$dockerStartedByScript = Wait-ForDocker
+
+try {
 
 $timestamp = Get-Date -Format "yyyy-MM-dd_HHmmss"
 $schemaFile = Join-Path $dailyDir "sao2026_${timestamp}_schema.sql"
@@ -59,21 +93,28 @@ $dumpFile = Join-Path $dailyDir "sao2026_$timestamp.sql"
 
 # "supabase db dump" sin --data-only trae SOLO el schema. Para un backup completo
 # hacen falta los dos dumps (schema + data), concatenados en un solo archivo restaurable.
-Write-Host "Generando dump de schema..."
-& $supabaseCli db dump --db-url $env:SUPABASE_DB_URL -f $schemaFile
-if ($LASTEXITCODE -ne 0) {
-    throw "supabase db dump (schema) falló con código $LASTEXITCODE"
+# Hasta 3 intentos por dump (cortes transitorios de red contra el pooler).
+function Invoke-DumpWithRetry($label, [string[]]$dumpArgs) {
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Write-Host "Generando dump de $label (intento $attempt/3)..."
+        & $supabaseCli db dump --db-url $env:SUPABASE_DB_URL @dumpArgs
+        if ($LASTEXITCODE -eq 0) { return }
+        Start-Sleep -Seconds (30 * $attempt)
+    }
+    throw "supabase db dump ($label) falló tras 3 intentos"
 }
 
-Write-Host "Generando dump de datos..."
-& $supabaseCli db dump --db-url $env:SUPABASE_DB_URL --data-only --use-copy -f $dataFile
-if ($LASTEXITCODE -ne 0) {
-    throw "supabase db dump (data) falló con código $LASTEXITCODE"
-}
+Invoke-DumpWithRetry "schema" @("-f", $schemaFile)
+Invoke-DumpWithRetry "datos" @("--data-only", "--use-copy", "-f", $dataFile)
 
 Get-Content $schemaFile, $dataFile | Set-Content $dumpFile
 Remove-Item $schemaFile, $dataFile
 Write-Host "Backup generado correctamente: $dumpFile"
+}
+finally {
+    # Docker solo hace falta para el dump; si lo abrimos nosotros, lo cerramos (aun si falló).
+    if ($dockerStartedByScript) { Stop-DockerDesktop }
+}
 
 # Rotación: conserva los últimos 14 dumps diarios. Los más viejos se archivan
 # como mensual (1 por mes) antes de borrarse, o se borran si ya hay uno de ese mes.
