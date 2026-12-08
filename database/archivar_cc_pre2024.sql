@@ -7,6 +7,7 @@
 --   La deuda pendiente de esos movimientos queda descartada.
 -- * Excepción: los cargos viejos cobrados con recibos del sistema actual se
 --   conservan (para poder reimprimir o anular esos recibos).
+-- * Lo pendiente se calcula con signo, igual que la cuenta corriente del socio.
 -- * Crea por socio un "Saldo apertura 2024" ya cancelado, para que
 --   débitos - créditos coincida con lo pendiente.
 -- * Todo en una transacción: si un control falla, no se modifica nada.
@@ -64,10 +65,11 @@ END $$;
 
 -- Foto del pendiente que debe conservar cada socio
 CREATE TEMP TABLE _esperado ON COMMIT DROP AS
-SELECT socio_id, SUM(COALESCE(importe, 0) - COALESCE(cancelado, 0)) AS pendiente
-FROM public.cuentas_corrientes
-WHERE entidad_id = 0 AND idtransaccion NOT IN (SELECT idtransaccion FROM _viejos)
-GROUP BY socio_id;
+SELECT c.socio_id, SUM(t.signo * (COALESCE(c.importe, 0) - COALESCE(c.cancelado, 0))) AS pendiente
+FROM public.cuentas_corrientes c
+JOIN public.tipos_comprobante_socios t ON t.comprobante = c.tipo_comprobante
+WHERE c.entidad_id = 0 AND c.idtransaccion NOT IN (SELECT idtransaccion FROM _viejos)
+GROUP BY c.socio_id;
 
 -- 2. Archivar
 INSERT INTO public.cuentas_corrientes_pre2024
@@ -88,7 +90,7 @@ SELECT socio_id, 0, DATE '2024-01-01',
        '2024', ABS(dif), ABS(dif), DATE '2024-01-01'
 FROM (
   SELECT c.socio_id,
-         SUM(COALESCE(c.importe, 0) - COALESCE(c.cancelado, 0))
+         SUM(t.signo * (COALESCE(c.importe, 0) - COALESCE(c.cancelado, 0)))
            - SUM(t.signo * COALESCE(c.importe, 0)) AS dif
   FROM public.cuentas_corrientes c
   JOIN public.tipos_comprobante_socios t ON t.comprobante = c.tipo_comprobante
@@ -109,7 +111,7 @@ BEGIN
     WHERE c.entidad_id = 0
     GROUP BY c.socio_id, e.pendiente
     HAVING SUM(t.signo * COALESCE(c.importe, 0)) <> COALESCE(e.pendiente, 0)
-        OR SUM(COALESCE(c.importe, 0) - COALESCE(c.cancelado, 0)) <> COALESCE(e.pendiente, 0)
+        OR SUM(t.signo * (COALESCE(c.importe, 0) - COALESCE(c.cancelado, 0))) <> COALESCE(e.pendiente, 0)
   ) m;
   IF v_mal > 0 THEN
     RAISE EXCEPTION 'Control fallido: % socios no cierran', v_mal;
