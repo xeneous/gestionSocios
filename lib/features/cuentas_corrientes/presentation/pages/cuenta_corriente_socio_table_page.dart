@@ -1122,8 +1122,13 @@ class _CuentaCorrienteSocioTablePageState
       int rowIndex = 4;
 
       for (final cuenta in movimientos) {
-        final debe = cuenta.header.importe ?? 0;
-        final haber = cuenta.header.cancelado ?? 0;
+        // Mismo criterio que la pantalla: debe/haber según el signo
+        final importe = _soloPendientes
+            ? (cuenta.header.importe ?? 0) - (cuenta.header.cancelado ?? 0)
+            : cuenta.header.importe ?? 0;
+        final signo = cuenta.header.signo ?? 1;
+        final debe = signo == 1 ? importe : 0.0;
+        final haber = signo == -1 ? importe : 0.0;
         saldoAcumulado += debe - haber;
 
         sheet
@@ -1179,10 +1184,16 @@ class _CuentaCorrienteSocioTablePageState
           .cell(CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIndex))
           .cellStyle = CellStyle(bold: true);
 
-      final totalDebe = movimientos.fold<double>(
-          0, (sum, c) => sum + (c.header.importe ?? 0));
-      final totalHaber = movimientos.fold<double>(
-          0, (sum, c) => sum + (c.header.cancelado ?? 0));
+      double totalPorSigno(int signo) => movimientos
+          .where((c) => (c.header.signo ?? 1) == signo)
+          .fold<double>(
+              0,
+              (sum, c) =>
+                  sum +
+                  (c.header.importe ?? 0) -
+                  (_soloPendientes ? (c.header.cancelado ?? 0) : 0));
+      final totalDebe = totalPorSigno(1);
+      final totalHaber = totalPorSigno(-1);
 
       final cellTotalDebe = sheet
           .cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIndex));

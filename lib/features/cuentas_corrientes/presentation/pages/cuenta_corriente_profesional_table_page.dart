@@ -708,7 +708,9 @@ class _CuentaCorrienteProfesionalTablePageState
 
       for (final cuenta in movimientos) {
         final signo = cuenta.header.signo ?? 1;
-        final importe = cuenta.header.importe ?? 0;
+        final importe = _soloPendientes
+            ? (cuenta.header.importe ?? 0) - (cuenta.header.cancelado ?? 0)
+            : cuenta.header.importe ?? 0;
         final debe = signo == 1 ? importe : 0.0;
         final haber = signo == -1 ? importe : 0.0;
         saldoAcumulado += debe - haber;
