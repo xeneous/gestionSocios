@@ -419,16 +419,6 @@ class _CuentaCorrienteSocioTablePageState
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // TODO: Descomentar cuando se implemente registrar pago
-                  // if (isPendiente)
-                  //   IconButton(
-                  //     icon: const Icon(Icons.payment,
-                  //         size: 18, color: Colors.blue),
-                  //     onPressed: () => _showRegistrarPagoDialog(cuenta),
-                  //     tooltip: 'Registrar Pago',
-                  //     padding: EdgeInsets.zero,
-                  //     constraints: const BoxConstraints(),
-                  //   ),
                   if (cuenta.header.tipoComprobante == 'RDA' &&
                       _periodosConRechazo.contains(
                           int.tryParse(cuenta.header.documentoNumero ?? '')))
@@ -448,6 +438,7 @@ class _CuentaCorrienteSocioTablePageState
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                   ),
+                  if ((cuenta.header.cancelado ?? 0) == 0)
                   IconButton(
                     icon:
                         const Icon(Icons.edit, size: 18, color: Colors.orange),
@@ -481,7 +472,7 @@ class _CuentaCorrienteSocioTablePageState
                       constraints: const BoxConstraints(),
                     ),
                   if (userRole.esAdministrador &&
-                      cuenta.header.tipoComprobante != 'COB')
+                      (cuenta.header.cancelado ?? 0) == 0)
                     IconButton(
                       icon:
                           const Icon(Icons.delete, size: 18, color: Colors.red),
@@ -621,95 +612,6 @@ class _CuentaCorrienteSocioTablePageState
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cerrar'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showRegistrarPagoDialog(CuentaCorrienteCompleta cuenta) async {
-    final montoController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Registrar Pago'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Saldo pendiente: \$${cuenta.header.saldoPendiente.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: montoController,
-                decoration: const InputDecoration(
-                  labelText: 'Monto a pagar',
-                  prefixText: '\$',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-                autofocus: true,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Ingrese un monto';
-                  }
-                  final monto = double.tryParse(value);
-                  if (monto == null || monto <= 0) {
-                    return 'Monto inválido';
-                  }
-                  if (monto > cuenta.header.saldoPendiente) {
-                    return 'El monto supera el saldo pendiente';
-                  }
-                  return null;
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-
-              final monto = double.parse(montoController.text);
-
-              try {
-                await ref
-                    .read(cuentasCorrientesNotifierProvider.notifier)
-                    .registrarPago(
-                      cuenta.header.idtransaccion!,
-                      monto,
-                      widget.socioId,
-                    );
-
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Pago registrado correctamente')),
-                  );
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Error: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-            child: const Text('Registrar'),
           ),
         ],
       ),

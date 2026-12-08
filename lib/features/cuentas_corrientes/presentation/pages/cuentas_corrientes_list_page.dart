@@ -489,14 +489,7 @@ class _CuentasCorrientesListPageState
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    // TODO: Descomentar cuando se implemente registrar pago para todos
-                    // if (isPendiente)
-                    //   OutlinedButton.icon(
-                    //     onPressed: () => _showRegistrarPagoDialog(cuenta),
-                    //     icon: const Icon(Icons.payment),
-                    //     label: const Text('Registrar Pago'),
-                    //   ),
-                    // const SizedBox(width: 8),
+                    if ((cuenta.header.cancelado ?? 0) == 0)
                     IconButton(
                       icon: const Icon(Icons.edit, color: Colors.blue),
                       onPressed: () {
@@ -506,7 +499,8 @@ class _CuentasCorrientesListPageState
                       },
                       tooltip: 'Editar',
                     ),
-                    if (ref.read(userRoleProvider).esAdministrador)
+                    if (ref.read(userRoleProvider).esAdministrador &&
+                        (cuenta.header.cancelado ?? 0) == 0)
                       IconButton(
                         icon: const Icon(Icons.delete, color: Colors.red),
                         onPressed: () => _confirmDelete(cuenta),
@@ -516,94 +510,6 @@ class _CuentasCorrientesListPageState
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showRegistrarPagoDialog(CuentaCorrienteCompleta cuenta) async {
-    final montoController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Registrar Pago'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Saldo pendiente: \$${cuenta.header.saldoPendiente.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: montoController,
-                decoration: const InputDecoration(
-                  labelText: 'Monto a pagar',
-                  prefixText: '\$',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Ingrese un monto';
-                  }
-                  final monto = double.tryParse(value);
-                  if (monto == null || monto <= 0) {
-                    return 'Monto inválido';
-                  }
-                  if (monto > cuenta.header.saldoPendiente) {
-                    return 'El monto supera el saldo pendiente';
-                  }
-                  return null;
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-
-              final monto = double.parse(montoController.text);
-
-              try {
-                await ref
-                    .read(cuentasCorrientesNotifierProvider.notifier)
-                    .registrarPago(
-                      cuenta.header.idtransaccion!,
-                      monto,
-                      cuenta.header.socioId,
-                    );
-
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Pago registrado correctamente')),
-                  );
-                  _performSearch();  // Refrescar
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Error: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-            child: const Text('Registrar'),
           ),
         ],
       ),

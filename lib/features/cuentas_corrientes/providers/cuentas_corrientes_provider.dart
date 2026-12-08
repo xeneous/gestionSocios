@@ -397,44 +397,6 @@ class CuentasCorrientesNotifier extends Notifier<AsyncValue<void>> {
     }
   }
 
-  /// Registrar pago/cancelación parcial o total
-  Future<void> registrarPago(
-      int idtransaccion, double monto, int socioId) async {
-    state = const AsyncValue.loading();
-    try {
-      final supabase = ref.read(supabaseProvider);
-      final user = ref.read(currentUserProvider);
-
-      // Obtener cuenta corriente actual
-      final cuenta = await getCuentaCorrienteById(idtransaccion);
-      if (cuenta == null) {
-        throw Exception('Cuenta corriente no encontrada');
-      }
-
-      final nuevoCancelado = (cuenta.header.cancelado ?? 0.0) + monto;
-
-      // Validar que no supere el importe
-      if (nuevoCancelado > cuenta.header.importe!) {
-        throw Exception('El monto a pagar supera el saldo pendiente');
-      }
-
-      // Actualizar campo cancelado
-      await supabase.from('cuentas_corrientes').update({
-        'cancelado': nuevoCancelado,
-        'updated_by': user?.email,
-      }).eq('idtransaccion', idtransaccion);
-
-      // Invalidar cache
-      ref.invalidate(cuentasCorrientesSearchProvider);
-      ref.invalidate(cuentasCorrientesPorSocioProvider(socioId));
-
-      state = const AsyncValue.data(null);
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-      rethrow;
-    }
-  }
-
   /// Obtener saldo total de un socio
   Future<Map<String, double>> getSaldoSocio(int socioId) async {
     try {

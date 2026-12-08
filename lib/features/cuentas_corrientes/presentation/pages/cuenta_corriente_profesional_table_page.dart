@@ -319,7 +319,7 @@ class _CuentaCorrienteProfesionalTablePageState
                   // asiento, valores de tesorería y 'cancelado' sin revertir. La baja de recibos
                   // pasa por anular_recibo_cobranza (hoy solo disponible en la ficha de socios).
                   if (userRole.esAdministrador &&
-                      cuenta.header.tipoComprobante != 'COB')
+                      (cuenta.header.cancelado ?? 0) == 0)
                     IconButton(
                       icon:
                           const Icon(Icons.delete, size: 18, color: Colors.red),
